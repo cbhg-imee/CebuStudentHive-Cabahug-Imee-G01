@@ -24,9 +24,24 @@ class Post(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    submission_key = models.UUIDField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(category__in=("DISCOUNT", "STUDY", "EVENT", "SCHOLARSHIP")),
+                name="dashboard_post_valid_category",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=("PENDING", "APPROVED", "REJECTED")),
+                name="dashboard_post_valid_status",
+            ),
+            models.UniqueConstraint(
+                fields=["author", "submission_key"], name="dashboard_post_author_submission_key",
+            ),
+        ]
+        indexes = [models.Index(fields=["status", "created_at"], name="dashboard_post_status_created")]
 
     @property
     def flair_class(self):
@@ -42,7 +57,10 @@ class Vote(models.Model):
     value = models.SmallIntegerField(choices=[(1, "Up"), (-1, "Down")])
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "post"], name="one_vote_per_user_post")]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "post"], name="one_vote_per_user_post"),
+            models.CheckConstraint(condition=models.Q(value__in=(-1, 1)), name="dashboard_vote_valid_value"),
+        ]
 
 
 class Comment(models.Model):

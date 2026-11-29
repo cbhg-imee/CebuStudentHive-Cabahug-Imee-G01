@@ -40,7 +40,7 @@ class StudentSignUpForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
+        if User.objects.matching_email(email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
 
@@ -89,6 +89,6 @@ class UserProfileUpdateForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+        if User.objects.matching_email(email).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("Another account already uses this email.")
         return email
