@@ -64,9 +64,44 @@ python manage.py test
 
 `manage.py` selects `cebustudenthive.settings_test` for the test command, even if the shell has inherited the application settings module. Test settings load shared Django settings directly, so the command can run without `.env` or a database URL. The database and uploaded media live in memory, and Django uses a test-only signing key. Each run starts with a fresh database and needs no database deletion prompt. Other management commands use the normal application settings by default.
 
-The current 21 cases use Django's ORM and request client without PostgreSQL-specific requirements. SQLite cannot verify PostgreSQL transaction isolation, concurrent writes, row locks (`select_for_update()` has no effect on SQLite), or PostgreSQL-specific SQL and constraints.
+The default suite skips the four PostgreSQL concurrency tests. SQLite runs the portable regressions, but cannot verify PostgreSQL transaction isolation or row locks.
 
-For future backend-specific tests, use a disposable local or CI PostgreSQL instance with its own credentials and a role that can create databases on that instance. Add a separate settings module that inherits `settings_test` and replaces `DATABASES` using a dedicated test connection variable. Require an explicit local or CI test endpoint and fail if it is absent. Run that profile explicitly with Django's `--settings` option and use `TransactionTestCase` with separate connections for locking tests. Keep the existing Supabase project and its `test_postgres` database outside this workflow.
+### Disposable PostgreSQL concurrency tests
+
+This profile uses the disposable local instance at `127.0.0.1:55432`, the local `postgres` maintenance database, and a fresh `test_pd3_cebustudenthive` test database. It inherits in-memory media storage from the SQLite profile. The runner verifies the local endpoint and restricted role before database setup, serializes runs, and refuses to proceed if the test database already exists. Use the command below without overriding the runner or adding database reuse or parallel flags.
+
+With the local server running, create the test role once. PowerShell prompts for the local admin password, and `psql` prompts twice for a new test-role password. Use local-only passwords.
+
+```powershell
+$psql = 'C:\PD3-PostgreSQL\pgsql\bin\psql.exe'
+$localAdmin = 'host=127.0.0.1 hostaddr=127.0.0.1 port=55432 dbname=postgres user=pd3_local_admin'
+& $psql -X -W -d $localAdmin -v ON_ERROR_STOP=1 --single-transaction `
+    -c '\conninfo' `
+    -c 'CREATE ROLE pd3_hive_test LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;' `
+    -c '\password pd3_hive_test'
+```
+
+From the repository root with the virtual environment active, run the PostgreSQL cases. The credentials are scoped to the current PowerShell process and cleared after the command exits. The profile does not read `.env` or `DATABASE_URL`.
+
+```powershell
+$testPassword = Read-Host 'Password for pd3_hive_test' -AsSecureString
+try {
+    $env:PD3_PG_TEST_USER = 'pd3_hive_test'
+    $env:PD3_PG_TEST_PASSWORD = [pscredential]::new('pd3_hive_test', $testPassword).GetNetworkCredential().Password
+    python manage.py test dashboard.test_postgresql_integrity --settings cebustudenthive.settings_test_postgresql
+} finally {
+    Remove-Item Env:PD3_PG_TEST_USER,Env:PD3_PG_TEST_PASSWORD -ErrorAction SilentlyContinue
+    $testPassword.Dispose()
+}
+```
+
+Django creates and removes the dedicated test database during the run. The cases use synthetic users, submissions, and votes. The separate SQLite profile can still run the system and migration consistency checks without a PostgreSQL connection.
+
+```powershell
+python manage.py check --settings cebustudenthive.settings_test
+python manage.py makemigrations --check --dry-run --settings cebustudenthive.settings_test
+git diff --check
+```
 
 ## Routes
 | Path | Who | Purpose |

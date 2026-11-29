@@ -95,7 +95,8 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        {% for field in submit_form %}{% include "includes/form_field.html" with field=field %}{% endfor %}
+        {% for field in submit_form.hidden_fields %}{{ field }}{% endfor %}
+        {% for field in submit_form.visible_fields %}{% include "includes/form_field.html" with field=field %}{% endfor %}
         <p class="small text-body-secondary mb-0">{% if user.is_admin_role %}Admin posts publish immediately.{% else %}An admin reviews new posts before they reach the feed.{% endif %}</p>
       </div>
       <div class="modal-footer">

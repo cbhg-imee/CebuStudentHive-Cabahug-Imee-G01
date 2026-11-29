@@ -1,9 +1,13 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class CustomUserManager(BaseUserManager):
     use_in_migrations = True
+
+    def matching_email(self, email):
+        return self.alias(email_lower=Lower("email")).filter(email_lower=Lower(models.Value(email)))
 
     def _create_user(self, email, password, **extra):
         if not email:
@@ -41,6 +45,14 @@ class User(AbstractUser):
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
     objects = CustomUserManager()
+
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(Lower("email"), name="accounts_user_email_ci_unique"),
+            models.CheckConstraint(
+                condition=models.Q(role__in=("STUDENT", "ADMIN")), name="accounts_user_valid_role",
+            ),
+        ]
 
     @property
     def is_student(self):

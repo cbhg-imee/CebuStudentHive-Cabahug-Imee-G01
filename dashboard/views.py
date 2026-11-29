@@ -1,8 +1,12 @@
+from collections import Counter
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -12,8 +16,16 @@ from django.views.generic import ListView, TemplateView, UpdateView, DeleteView
 from accounts.models import User
 from accounts.views import role_home
 
-from .forms import PostForm
+from .forms import PostForm, SubmissionCreateForm, SubmissionDeleteForm
 from .models import Comment, Post, Vote
+
+
+def lock_actor(request, role=None):
+    # Acquire the user lock before any post lock on mutation paths.
+    actor = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
+    if actor is None or (role is not None and actor.role != role):
+        raise PermissionDenied
+    return actor
 
 
 class RoleRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
@@ -40,7 +52,7 @@ class StudentDashboardView(StudentRequiredMixin, ListView):
     def get_queryset(self):
         score = Vote.objects.filter(post=OuterRef("pk")).values("post").annotate(s=Sum("value")).values("s")
         qs = (Post.objects.filter(status=Post.Status.APPROVED).select_related("author")
-              .annotate(score=Coalesce(Subquery(score), 0), comment_count=Count("comments", distinct=True)))
+              .annotate(score=Coalesce(Subquery(score), 0)))
         g = self.request.GET
         if g.get("cat") in Post.Category.values:
             qs = qs.filter(category=g["cat"])
@@ -63,13 +75,16 @@ class StudentDashboardView(StudentRequiredMixin, ListView):
             c.child_list = []
             nodes[c.pk] = c
         roots = {p.pk: [] for p in posts}
+        counts = Counter()
         for c in nodes.values():
+            counts[c.post_id] += 1
             if c.parent_id in nodes:
                 nodes[c.parent_id].child_list.append(c)
             else:
                 roots[c.post_id].append(c)
         for p in posts:
             p.user_vote = votes.get(p.pk, 0)
+            p.comment_count = counts[p.pk]
             p.root_comments = roots[p.pk]
         ctx["posts"] = posts
         ctx["active_cat"] = self.request.GET.get("cat", "")
@@ -107,15 +122,14 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
 
 
 class ModeratePostView(AdminRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk, action):
         if action not in ("approve", "reject"):
             raise Http404
 
-        post = get_object_or_404(
-            Post,
-            pk=pk,
-            status=Post.Status.PENDING,
-        )
+        lock_actor(request, self.required_role)
+        pending = Post.objects.filter(pk=pk, status=Post.Status.PENDING)
+        post = get_object_or_404(pending.select_for_update())
 
         post.status = (
             Post.Status.APPROVED
@@ -123,8 +137,8 @@ class ModeratePostView(AdminRequiredMixin, View):
             else Post.Status.REJECTED
         )
 
-        post.reviewed_at = timezone.now()
-        post.save(update_fields=["status", "reviewed_at"])
+        if not pending.update(status=post.status, reviewed_at=timezone.now()):
+            raise Http404
 
         messages.success(
             request,
@@ -135,13 +149,18 @@ class ModeratePostView(AdminRequiredMixin, View):
 
 
 class SubmitPostView(StudentRequiredMixin, View):
+    @transaction.atomic
     def post(self, request):
-        form = PostForm(request.POST)
+        form = SubmissionCreateForm(request.POST)
         if form.is_valid():
-            post = form.save(commit=False)
-            post.author = request.user
-            messages.success(request, "Submitted. An admin will review it before it appears in the feed.")
-            post.save()
+            actor = lock_actor(request, self.required_role)
+            _, created = Post.objects.get_or_create(
+                author=actor,
+                submission_key=form.cleaned_data["submission_key"],
+                defaults={field: form.cleaned_data[field] for field in PostForm.Meta.fields},
+            )
+            if created:
+                messages.success(request, "Submitted. An admin will review it before it appears in the feed.")
         else:
             errs = "; ".join(f"{f}: {e[0]}" for f, e in form.errors.items())
             messages.error(request, f"Could not submit. {errs}")
@@ -149,20 +168,26 @@ class SubmitPostView(StudentRequiredMixin, View):
 
 
 class VoteView(LoginRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
-        post = get_object_or_404(Post, pk=pk, status=Post.Status.APPROVED)
+        actor = lock_actor(request)
+        post = get_object_or_404(Post.objects.select_for_update(), pk=pk, status=Post.Status.APPROVED)
         try:
             value = int(request.POST.get("value", ""))
         except ValueError:
             return JsonResponse({"error": "bad value"}, status=400)
         if value not in (1, -1):
             return JsonResponse({"error": "bad value"}, status=400)
-        vote = Vote.objects.filter(user=request.user, post=post).first()
+        vote = Vote.objects.filter(user=actor, post=post).first()
         if vote and vote.value == value:
             vote.delete()
             current = 0
         else:
-            Vote.objects.update_or_create(user=request.user, post=post, defaults={"value": value})
+            if vote:
+                vote.value = value
+                vote.save(update_fields=["value"])
+            else:
+                Vote.objects.create(user=actor, post=post, value=value)
             current = value
         score = post.votes.aggregate(s=Coalesce(Sum("value"), 0))["s"]
         return JsonResponse({"score": score, "user_vote": current})
@@ -191,28 +216,44 @@ class MySubmissionsView(StudentRequiredMixin, ListView):
         return Post.objects.filter(author=self.request.user)
 
 
-class SubmissionUpdateView(StudentRequiredMixin, UpdateView):
+class PendingSubmissionMutationMixin(StudentRequiredMixin):
+    http_method_names = ["get", "head", "post", "options"]
+
+    def get_queryset(self):
+        return Post.objects.filter(author=self.request.user, status=Post.Status.PENDING)
+
+    def get_object(self, queryset=None):
+        if self.request.method == "POST":
+            queryset = self.get_queryset().select_for_update()
+        return super().get_object(queryset)
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        lock_actor(request, self.required_role)
+        return super().post(request, *args, **kwargs)
+
+
+class SubmissionUpdateView(PendingSubmissionMutationMixin, UpdateView):
     model = Post
     form_class = PostForm
     template_name = "dashboard/submission_form.html"
     success_url = reverse_lazy("dashboard:my_submissions")
 
-    def get_queryset(self):
-        return Post.objects.filter(author=self.request.user, status=Post.Status.PENDING)
-
     def form_valid(self, form):
+        fields = {field: form.cleaned_data[field] for field in PostForm.Meta.fields}
+        if not self.get_queryset().filter(pk=self.object.pk).update(**fields):
+            raise Http404
         messages.success(self.request, "Submission updated. It remains pending admin review.")
-        return super().form_valid(form)
+        return HttpResponseRedirect(self.get_success_url())
 
 
-class SubmissionDeleteView(StudentRequiredMixin, DeleteView):
+class SubmissionDeleteView(PendingSubmissionMutationMixin, DeleteView):
     model = Post
+    form_class = SubmissionDeleteForm
     template_name = "dashboard/submission_confirm_delete.html"
     success_url = reverse_lazy("dashboard:my_submissions")
 
-    def get_queryset(self):
-        return Post.objects.filter(author=self.request.user, status=Post.Status.PENDING)
-
     def form_valid(self, form):
+        response = super().form_valid(form)
         messages.success(self.request, "Pending submission deleted.")
-        return super().form_valid(form)
+        return response

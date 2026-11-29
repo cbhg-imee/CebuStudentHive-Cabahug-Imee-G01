@@ -1,4 +1,7 @@
+from uuid import uuid4
+
 from django import forms
+from django.utils.datastructures import MultiValueDict
 
 from accounts.forms import BootstrapFormMixin
 
@@ -23,3 +26,20 @@ class PostForm(BootstrapFormMixin, forms.ModelForm):
         if len(body) < 10:
             raise forms.ValidationError("Description must be at least 10 characters long.")
         return body
+
+
+class SubmissionCreateForm(PostForm):
+    submission_key = forms.UUIDField(initial=uuid4, widget=forms.HiddenInput)
+
+
+class SubmissionDeleteForm(forms.Form):
+    confirmation_error = "Confirm deletion before continuing."
+    confirm = forms.ChoiceField(
+        choices=[("true", "Yes, delete")],
+        error_messages={"required": confirmation_error, "invalid_choice": confirmation_error},
+    )
+
+    def clean_confirm(self):
+        if isinstance(self.data, MultiValueDict) and len(self.data.getlist(self.add_prefix("confirm"))) != 1:
+            raise forms.ValidationError(self.confirmation_error)
+        return self.cleaned_data["confirm"]
