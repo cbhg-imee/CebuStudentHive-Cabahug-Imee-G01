@@ -41,12 +41,16 @@ cp .env.example .env
 ```
 Edit `.env` and set `SECRET_KEY` and `DATABASE_URL`.
 
+Use `DEBUG=True` for local HTTP development. With `DEBUG=False` (the default), Django redirects to HTTPS and marks session and CSRF cookies as secure. Set `ALLOWED_HOSTS` to the deployed hostnames. Enable `TRUST_PROXY_HTTPS=True` only when a trusted reverse proxy overwrites `X-Forwarded-Proto` and the app is accessible only through that proxy. Set `SECURE_HSTS_SECONDS` after verifying HTTPS for the deployment.
+
 ### 4. Migrate and create an admin
 ```bash
 python manage.py migrate
 python manage.py createsuperuser
-python manage.py seed_hive      # optional: adds sample posts
+python manage.py seed_hive      # optional, DEBUG=True only: adds sample posts
 ```
+
+The seeder gives newly created sample accounts an unusable password. It leaves existing accounts alone. If an older deployment used the seeder, review any existing demo account and disable its login or rotate its credentials. Treat the former sample password as exposed because it was shipped in repository history.
 
 ### 5. Run
 ```bash
@@ -112,3 +116,5 @@ git diff --check
 | `/dashboard/admin/` | ADMIN | Moderation and analytics |
 
 Sign-ups always create `STUDENT` accounts. Admins are created with `createsuperuser`.
+
+The student role can submit, vote, and comment. The application admin role reviews pending submissions. The separate Django staff site requires both the admin role and staff status. Staff can view submissions with the relevant permission and can remove comments or votes when granted the corresponding delete permission. Only superusers can manage user accounts, reset another user's password, or change groups through the staff site. Staff can still change their own password.

@@ -20,10 +20,10 @@ from .forms import PostForm, SubmissionCreateForm, SubmissionDeleteForm
 from .models import Comment, Post, Vote
 
 
-def lock_actor(request, role=None):
+def lock_actor(request, role):
     # Acquire the user lock before any post lock on mutation paths.
     actor = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
-    if actor is None or (role is not None and actor.role != role):
+    if actor is None or actor.role != role:
         raise PermissionDenied
     return actor
 
@@ -167,10 +167,10 @@ class SubmitPostView(StudentRequiredMixin, View):
         return redirect(role_home(request.user))
 
 
-class VoteView(LoginRequiredMixin, View):
+class VoteView(StudentRequiredMixin, View):
     @transaction.atomic
     def post(self, request, pk):
-        actor = lock_actor(request)
+        actor = lock_actor(request, self.required_role)
         post = get_object_or_404(Post.objects.select_for_update(), pk=pk, status=Post.Status.APPROVED)
         try:
             value = int(request.POST.get("value", ""))
@@ -193,15 +193,21 @@ class VoteView(LoginRequiredMixin, View):
         return JsonResponse({"score": score, "user_vote": current})
 
 
-class CommentView(LoginRequiredMixin, View):
+class CommentView(StudentRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
+        actor = lock_actor(request, self.required_role)
         post = get_object_or_404(Post, pk=pk, status=Post.Status.APPROVED)
         body = request.POST.get("body", "").strip()[:1000]
         parent = None
-        if request.POST.get("parent"):
-            parent = get_object_or_404(Comment, pk=request.POST["parent"], post=post)
+        if parent_id := request.POST.get("parent"):
+            try:
+                parent_id = int(parent_id)
+            except ValueError:
+                raise Http404 from None
+            parent = get_object_or_404(Comment, pk=parent_id, post=post)
         if body:
-            Comment.objects.create(post=post, author=request.user, parent=parent, body=body)
+            Comment.objects.create(post=post, author=actor, parent=parent, body=body)
         else:
             messages.error(request, "Write something before posting a comment.")
         return redirect(f"{reverse('dashboard:home')}#post-{post.pk}")

@@ -5,10 +5,15 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import CreateView, UpdateView
 
 from .forms import EmailLoginForm, StudentSignUpForm, UserProfileUpdateForm
 from .models import User
+
+
+ACCOUNT_FORM_METHODS = ["get", "head", "post", "options"]
 
 
 def role_home(user):
@@ -22,7 +27,9 @@ def root_redirect(request):
     return redirect("accounts:login")
 
 
+@method_decorator(sensitive_post_parameters("password1", "password2"), name="dispatch")
 class SignUpView(CreateView):
+    http_method_names = ACCOUNT_FORM_METHODS
     form_class = StudentSignUpForm
     template_name = "registration/signup.html"
     success_url = reverse_lazy("accounts:login")
@@ -50,6 +57,7 @@ class SignUpView(CreateView):
 
 
 class CustomLoginView(LoginView):
+    http_method_names = ACCOUNT_FORM_METHODS
     template_name = "registration/login.html"
     authentication_form = EmailLoginForm
     redirect_authenticated_user = True
@@ -63,6 +71,7 @@ class CustomLoginView(LoginView):
 
 
 class ProfileUpdateView(LoginRequiredMixin, UpdateView):
+    http_method_names = ACCOUNT_FORM_METHODS
     model = User
     form_class = UserProfileUpdateForm
     template_name = "accounts/profile.html"
