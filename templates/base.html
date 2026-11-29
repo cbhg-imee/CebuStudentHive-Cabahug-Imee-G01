@@ -33,7 +33,7 @@
       {% else %}<div class="mx-auto"></div>{% endif %}
 
       <div class="d-flex align-items-center gap-2 ms-lg-3">
-        {% if user.is_authenticated %}
+        {% if submit_form %}
           <button type="button" class="btn btn-primary btn-sm px-3" data-bs-toggle="modal" data-bs-target="#submitModal">
             <i class="bi bi-plus-lg"></i> Submit
           </button>
@@ -85,7 +85,7 @@
 </div>
 {% endblock %}
 
-{% if user.is_authenticated and submit_form %}
+{% if submit_form %}
 <div class="modal fade" id="submitModal" tabindex="-1" aria-labelledby="submitModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="post" action="{% url 'dashboard:submit' %}">
@@ -97,7 +97,7 @@
       <div class="modal-body">
         {% for field in submit_form.hidden_fields %}{{ field }}{% endfor %}
         {% for field in submit_form.visible_fields %}{% include "includes/form_field.html" with field=field %}{% endfor %}
-        <p class="small text-body-secondary mb-0">{% if user.is_admin_role %}Admin posts publish immediately.{% else %}An admin reviews new posts before they reach the feed.{% endif %}</p>
+        <p class="small text-body-secondary mb-0">An admin reviews new posts before they reach the feed.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>

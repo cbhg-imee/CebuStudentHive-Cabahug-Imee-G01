@@ -5,7 +5,7 @@ from django.contrib.messages import constants as messages
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "cebustudenthive.apps.StaffAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -44,6 +44,7 @@ WSGI_APPLICATION = "cebustudenthive.wsgi.application"
 ASGI_APPLICATION = "cebustudenthive.asgi.application"
 
 AUTH_USER_MODEL = "accounts.User"
+CSRF_COOKIE_HTTPONLY = True
 AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

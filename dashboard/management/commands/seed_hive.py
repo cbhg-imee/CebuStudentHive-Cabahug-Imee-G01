@@ -1,4 +1,5 @@
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 
 from accounts.models import User
 from dashboard.models import Comment, Post
@@ -15,12 +16,15 @@ class Command(BaseCommand):
     help = "Create a demo student and a few clearly-labelled sample posts. Development only."
 
     def handle(self, *args, **opts):
+        if not settings.DEBUG:
+            raise CommandError("Sample data can only be seeded with DEBUG=True.")
+
         user, created = User.objects.get_or_create(email="demo.student@example.com", defaults={"first_name": "Demo", "last_name": "Student", "university": "Sample University"})
         if created:
-            user.set_password("DemoStudent!2026")
+            user.set_unusable_password()
             user.save()
         for cat, title, tag, body in SAMPLES:
             post, new = Post.objects.get_or_create(title=title, defaults={"author": user, "category": cat, "location_tag": tag, "body": body, "status": Post.Status.APPROVED})
             if new:
                 Comment.objects.create(post=post, author=user, body="Sample comment. Verify before you rely on this.")
-        self.stdout.write(self.style.SUCCESS("Seeded. Demo login: demo.student@example.com / DemoStudent!2026"))
+        self.stdout.write(self.style.SUCCESS("Seeded sample posts and comments."))

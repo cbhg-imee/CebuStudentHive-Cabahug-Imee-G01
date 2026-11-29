@@ -4,10 +4,6 @@
 
   function store(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
   function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
-  function cookie(name) {
-    var m = document.cookie.match("(^|;)\\s*" + name + "\\s*=\\s*([^;]+)");
-    return m ? decodeURIComponent(m[2]) : "";
-  }
 
   // Light / dark theme (initial value is applied in <head> to avoid flashing)
   var themeBtn = document.getElementById("theme-toggle");
@@ -45,6 +41,8 @@
   document.querySelectorAll(".vote-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var col = btn.closest(".vote-col");
+      var csrfInput = col.closest(".hive-post").querySelector('input[name="csrfmiddlewaretoken"]');
+      if (!csrfInput) return;
       var scoreEl = col.querySelector(".vote-score");
       var prevVote = parseInt(col.dataset.vote, 10) || 0;
       var prevScore = parseInt(scoreEl.textContent, 10) || 0;
@@ -61,8 +59,9 @@
 
       fetch(col.dataset.url, {
         method: "POST",
-        headers: { "X-CSRFToken": cookie("csrftoken"), "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { "X-CSRFToken": csrfInput.value, "Content-Type": "application/x-www-form-urlencoded" },
         body: "value=" + value,
+        mode: "same-origin",
         credentials: "same-origin"
       }).then(function (r) {
         if (!r.ok) throw new Error("vote failed");
@@ -73,8 +72,9 @@
   });
 
   // Reopen the right comment section when linked via #post-N
-  if (location.hash && location.hash.indexOf("#post-") === 0) {
-    var el = document.querySelector(location.hash + " .collapse");
+  if (/^#post-[0-9]+$/.test(location.hash)) {
+    var post = document.getElementById(location.hash.slice(1));
+    var el = post && post.querySelector(".post-extra");
     if (el && window.bootstrap) bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).show();
   }
 })();
