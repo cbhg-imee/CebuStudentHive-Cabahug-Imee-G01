@@ -36,6 +36,7 @@
           {% if post.location_tag %}<span class="text-body-secondary"><i class="bi bi-geo-alt"></i> {{ post.location_tag }}</span>{% endif %}
         </div>
       </div>
+      <p class="vote-error small text-danger mb-0" role="status"></p>
 
       <div class="collapse post-extra mt-3" id="comments-{{ post.pk }}">
         <form method="post" action="{% url 'dashboard:comment' post.pk %}" class="mb-2">

@@ -1,3 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Edit Submission · Cebu Student Hive{% endblock %}
-{% block content %}<h1 class="h4 mb-3">Edit Pending Submission</h1><form method="post" class="card card-body">{% csrf_token %}{{ form.as_p }}<div><button class="btn btn-primary" type="submit">Save changes</button> <a class="btn btn-outline-secondary" href="{% url 'dashboard:my_submissions' %}">Cancel</a></div></form>{% endblock %}
+{% block title %}{% if creating_submission %}Submit for Review{% else %}Edit Submission{% endif %} · Cebu Student Hive{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">{% if creating_submission %}Submit for Review{% else %}Edit Pending Submission{% endif %}</h1>
+<form method="post" class="card card-body"{% if creating_submission %} action="{% url 'dashboard:submit' %}"{% endif %} novalidate>
+  {% csrf_token %}
+  {% include "includes/form_errors.html" %}
+  {% if retry_submission_key %}
+    <p class="alert alert-danger" role="alert">The submission reference was invalid. Review your entries and submit again.</p>
+    <input type="hidden" name="submission_key" value="{{ retry_submission_key }}">
+  {% else %}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+  {% endif %}
+  {% for field in form.visible_fields %}{% include "includes/form_field.html" with field=field %}{% endfor %}
+  <div>
+    <button class="btn btn-primary" type="submit">{% if creating_submission %}Submit for review{% else %}Save changes{% endif %}</button>
+    <a class="btn btn-outline-secondary" href="{% if creating_submission %}{% url 'dashboard:home' %}{% else %}{% url 'dashboard:my_submissions' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

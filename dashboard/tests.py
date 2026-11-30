@@ -33,7 +33,11 @@ class RoleGuardTests(TestCase):
 
     def test_submit_moderate_vote_flow(self):
         self.client.force_login(self.student)
-        self.client.post(reverse("dashboard:submit"), {"title": "Study Spot", "category": "STUDY", "body": "A useful study spot", "location_tag": "X"})
+        form = self.client.get(reverse("dashboard:home")).context["submit_form"]
+        self.client.post(reverse("dashboard:submit"), {
+            "title": "Study Spot", "category": "STUDY", "body": "A useful study spot",
+            "location_tag": "X", "submission_key": form["submission_key"].value(),
+        })
         post = Post.objects.get()
         self.assertEqual(post.status, Post.Status.PENDING)
         self.client.force_login(self.student)
@@ -88,7 +92,7 @@ class SubmissionCrudTests(TestCase):
         url = reverse("dashboard:delete_submission", args=[self.post.pk])
         self.assertEqual(self.client.get(url).status_code, 200)
         self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
-        self.assertRedirects(self.client.post(url), reverse("dashboard:my_submissions"))
+        self.assertRedirects(self.client.post(url, {"confirm": "true"}), reverse("dashboard:my_submissions"))
         self.assertFalse(Post.objects.filter(pk=self.post.pk).exists())
 
     def test_admin_cannot_use_student_crud(self):
@@ -98,7 +102,11 @@ class SubmissionCrudTests(TestCase):
 
     def test_validation_rejects_short_or_whitespace_fields(self):
         self.client.force_login(self.owner)
-        self.client.post(reverse("dashboard:submit"), {"title": " a ", "body": "   ", "category": "STUDY"})
+        form = self.client.get(reverse("dashboard:home")).context["submit_form"]
+        self.client.post(reverse("dashboard:submit"), {
+            "title": " a ", "body": "   ", "category": "STUDY",
+            "submission_key": form["submission_key"].value(),
+        })
         self.assertEqual(Post.objects.count(), 1)
 
 

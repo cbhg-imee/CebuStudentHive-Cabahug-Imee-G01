@@ -1,12 +1,19 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView
+from django.db import IntegrityError, transaction
+from django.http import HttpResponseRedirect
 from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import CreateView, UpdateView
 
 from .forms import EmailLoginForm, StudentSignUpForm, UserProfileUpdateForm
 from .models import User
+
+
+ACCOUNT_FORM_METHODS = ["get", "head", "post", "options"]
 
 
 def role_home(user):
@@ -20,7 +27,9 @@ def root_redirect(request):
     return redirect("accounts:login")
 
 
+@method_decorator(sensitive_post_parameters("password1", "password2"), name="dispatch")
 class SignUpView(CreateView):
+    http_method_names = ACCOUNT_FORM_METHODS
     form_class = StudentSignUpForm
     template_name = "registration/signup.html"
     success_url = reverse_lazy("accounts:login")
@@ -31,7 +40,14 @@ class SignUpView(CreateView):
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
-        response = super().form_valid(form)
+        try:
+            with transaction.atomic():
+                response = super().form_valid(form)
+        except IntegrityError:
+            if not User.objects.matching_email(form.cleaned_data["email"]).exists():
+                raise
+            form.add_error("email", "An account with this email already exists.")
+            return self.form_invalid(form)
         messages.success(self.request, "Account created. Log in to join the Hive.")
         return response
 
@@ -41,6 +57,7 @@ class SignUpView(CreateView):
 
 
 class CustomLoginView(LoginView):
+    http_method_names = ACCOUNT_FORM_METHODS
     template_name = "registration/login.html"
     authentication_form = EmailLoginForm
     redirect_authenticated_user = True
@@ -54,6 +71,7 @@ class CustomLoginView(LoginView):
 
 
 class ProfileUpdateView(LoginRequiredMixin, UpdateView):
+    http_method_names = ACCOUNT_FORM_METHODS
     model = User
     form_class = UserProfileUpdateForm
     template_name = "accounts/profile.html"
@@ -64,8 +82,26 @@ class ProfileUpdateView(LoginRequiredMixin, UpdateView):
         return self.request.user
 
     def form_valid(self, form):
+        self.object = form.save(commit=False)
+        updated_fields = form.changed_data
+        if updated_fields:
+            try:
+                with transaction.atomic():
+                    # Check database field changes before writing any uploaded file.
+                    text_fields = [field for field in updated_fields if field != "profile_photo"]
+                    if text_fields:
+                        self.object.save(update_fields=text_fields)
+                    if "profile_photo" in updated_fields:
+                        self.object.save(update_fields=["profile_photo"])
+            except IntegrityError:
+                if "email" not in updated_fields or not User.objects.matching_email(
+                    form.cleaned_data["email"],
+                ).exclude(pk=self.object.pk).exists():
+                    raise
+                form.add_error("email", "Another account already uses this email.")
+                return self.form_invalid(form)
         messages.success(self.request, "Profile updated.")
-        return super().form_valid(form)
+        return HttpResponseRedirect(self.get_success_url())
 
     def form_invalid(self, form):
         messages.error(self.request, "Profile not saved. Fix the highlighted fields.")

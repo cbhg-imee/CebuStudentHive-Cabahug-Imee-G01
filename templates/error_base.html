@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Cebu Student Hive</title>
+  <style>
+    body { margin: 0; padding: 3rem 1rem; background: #f7f6fb; color: #241b35; font: 1rem/1.5 system-ui, sans-serif; }
+    main { box-sizing: border-box; max-width: 34rem; margin: auto; padding: 2rem; background: white; border: 1px solid #ede9fe; border-radius: 1rem; }
+    .brand { margin: 0; color: #5b21b6; font-weight: 700; }
+    h1 { margin: .75rem 0; line-height: 1.2; }
+    .home { display: inline-block; padding: .65rem 1rem; border-radius: .5rem; color: white; background: #6d28d9; font-weight: 600; }
+    .home:focus-visible { outline: 3px solid #5b21b6; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">Cebu Student Hive</p>
+    {% block message %}{% endblock %}
+    <a class="home" href="/">Return to Cebu Student Hive</a>
+  </main>
+</body>
+</html>

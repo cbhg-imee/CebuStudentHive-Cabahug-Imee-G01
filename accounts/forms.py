@@ -24,8 +24,8 @@ class BootstrapFormMixin:
 
 
 class StudentSignUpForm(BootstrapFormMixin, forms.ModelForm):
-    password1 = forms.CharField(label="Password", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
-    password2 = forms.CharField(label="Confirm password", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    password1 = forms.CharField(label="Password", strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    password2 = forms.CharField(label="Confirm password", strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
 
     class Meta:
         model = User
@@ -40,22 +40,28 @@ class StudentSignUpForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
+        if User.objects.matching_email(email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
 
     def clean(self):
         cleaned = super().clean()
         p1, p2 = cleaned.get("password1"), cleaned.get("password2")
-        if p1 and p2:
-            if p1 != p2:
-                self.add_error("password2", "Passwords do not match.")
-            else:
-                try:
-                    password_validation.validate_password(p1)
-                except forms.ValidationError as exc:
-                    self.add_error("password1", exc)
+        if p1 and not p1.strip():
+            self.add_error("password1", "Enter a password.")
+        if p2 and not p2.strip():
+            self.add_error("password2", "Confirm your password.")
+        if "password1" in cleaned and "password2" in cleaned and p1 != p2:
+            self.add_error("password2", "Passwords do not match.")
         return cleaned
+
+    def _post_clean(self):
+        super()._post_clean()
+        if self.cleaned_data.get("password1") and self.cleaned_data.get("password2"):
+            try:
+                password_validation.validate_password(self.cleaned_data["password1"], self.instance)
+            except forms.ValidationError as exc:
+                self.add_error("password1", exc)
 
     def save(self, commit=True):
         d = self.cleaned_data
@@ -66,8 +72,13 @@ class StudentSignUpForm(BootstrapFormMixin, forms.ModelForm):
 
 
 class EmailLoginForm(BootstrapFormMixin, AuthenticationForm):
-    username = forms.EmailField(label="Email address", widget=forms.EmailInput(attrs={"autofocus": True}))
-    password = forms.CharField(label="Password", widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    username = forms.EmailField(
+        label="Email address", max_length=User._meta.get_field("email").max_length,
+        widget=forms.EmailInput(attrs={"autofocus": True}),
+    )
+    password = forms.CharField(
+        label="Password", strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+    )
     error_messages = {
         "invalid_login": "Incorrect email or password. Check both and try again.",
         "inactive": "This account is inactive.",
@@ -89,6 +100,6 @@ class UserProfileUpdateForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+        if User.objects.matching_email(email).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("Another account already uses this email.")
         return email
