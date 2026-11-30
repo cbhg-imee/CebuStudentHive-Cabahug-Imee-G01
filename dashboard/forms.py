@@ -5,7 +5,7 @@ from django.utils.datastructures import MultiValueDict
 
 from accounts.forms import BootstrapFormMixin
 
-from .models import Post
+from .models import Comment, Post
 
 
 class PostForm(BootstrapFormMixin, forms.ModelForm):
@@ -43,3 +43,18 @@ class SubmissionDeleteForm(forms.Form):
         if isinstance(self.data, MultiValueDict) and len(self.data.getlist(self.add_prefix("confirm"))) != 1:
             raise forms.ValidationError(self.confirmation_error)
         return self.cleaned_data["confirm"]
+
+
+class VoteForm(forms.Form):
+    value = forms.TypedChoiceField(choices=[("1", "Up"), ("-1", "Down")], coerce=int)
+
+
+class CommentForm(forms.Form):
+    max_body_length = Comment._meta.get_field("body").max_length
+    body = forms.CharField(
+        max_length=max_body_length,
+        error_messages={
+            "required": "Write something before posting a comment.",
+            "max_length": f"Comments must be {max_body_length} characters or fewer.",
+        },
+    )

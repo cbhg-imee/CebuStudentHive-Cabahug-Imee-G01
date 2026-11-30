@@ -1,4 +1,5 @@
 from collections import Counter
+from uuid import uuid4
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -7,7 +8,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponseRedirect, JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views import View
@@ -16,7 +17,7 @@ from django.views.generic import ListView, TemplateView, UpdateView, DeleteView
 from accounts.models import User
 from accounts.views import role_home
 
-from .forms import PostForm, SubmissionCreateForm, SubmissionDeleteForm
+from .forms import CommentForm, PostForm, SubmissionCreateForm, SubmissionDeleteForm, VoteForm
 from .models import Comment, Post, Vote
 
 
@@ -152,18 +153,22 @@ class SubmitPostView(StudentRequiredMixin, View):
     @transaction.atomic
     def post(self, request):
         form = SubmissionCreateForm(request.POST)
-        if form.is_valid():
-            actor = lock_actor(request, self.required_role)
-            _, created = Post.objects.get_or_create(
-                author=actor,
-                submission_key=form.cleaned_data["submission_key"],
-                defaults={field: form.cleaned_data[field] for field in PostForm.Meta.fields},
-            )
-            if created:
-                messages.success(request, "Submitted. An admin will review it before it appears in the feed.")
+        if not form.is_valid():
+            return render(request, "dashboard/submission_form.html", {
+                "form": form, "creating_submission": True,
+                "retry_submission_key": uuid4() if form.has_error("submission_key") else None,
+            }, status=400)
+
+        actor = lock_actor(request, self.required_role)
+        _, created = Post.objects.get_or_create(
+            author=actor,
+            submission_key=form.cleaned_data["submission_key"],
+            defaults={field: form.cleaned_data[field] for field in PostForm.Meta.fields},
+        )
+        if created:
+            messages.success(request, "Submitted. An admin will review it before it appears in the feed.")
         else:
-            errs = "; ".join(f"{f}: {e[0]}" for f, e in form.errors.items())
-            messages.error(request, f"Could not submit. {errs}")
+            messages.info(request, "This submission was already received.")
         return redirect(role_home(request.user))
 
 
@@ -172,12 +177,10 @@ class VoteView(StudentRequiredMixin, View):
     def post(self, request, pk):
         actor = lock_actor(request, self.required_role)
         post = get_object_or_404(Post.objects.select_for_update(), pk=pk, status=Post.Status.APPROVED)
-        try:
-            value = int(request.POST.get("value", ""))
-        except ValueError:
-            return JsonResponse({"error": "bad value"}, status=400)
-        if value not in (1, -1):
-            return JsonResponse({"error": "bad value"}, status=400)
+        form = VoteForm(request.POST)
+        if len(request.POST.getlist("value")) != 1 or not form.is_valid():
+            return JsonResponse({"error": "Choose an upvote or a downvote."}, status=400)
+        value = form.cleaned_data["value"]
         vote = Vote.objects.filter(user=actor, post=post).first()
         if vote and vote.value == value:
             vote.delete()
@@ -198,18 +201,21 @@ class CommentView(StudentRequiredMixin, View):
     def post(self, request, pk):
         actor = lock_actor(request, self.required_role)
         post = get_object_or_404(Post, pk=pk, status=Post.Status.APPROVED)
-        body = request.POST.get("body", "").strip()[:1000]
         parent = None
+        if len(request.POST.getlist("parent")) > 1:
+            raise Http404
         if parent_id := request.POST.get("parent"):
             try:
                 parent_id = int(parent_id)
             except ValueError:
                 raise Http404 from None
             parent = get_object_or_404(Comment, pk=parent_id, post=post)
-        if body:
-            Comment.objects.create(post=post, author=actor, parent=parent, body=body)
+        form = CommentForm(request.POST)
+        if form.is_valid():
+            Comment.objects.create(post=post, author=actor, parent=parent, body=form.cleaned_data["body"])
+            messages.success(request, "Comment posted.")
         else:
-            messages.error(request, "Write something before posting a comment.")
+            messages.error(request, form.errors["body"][0])
         return redirect(f"{reverse('dashboard:home')}#post-{post.pk}")
 
 
