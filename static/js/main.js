@@ -41,8 +41,11 @@
   document.querySelectorAll(".vote-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var col = btn.closest(".vote-col");
-      var csrfInput = col.closest(".hive-post").querySelector('input[name="csrfmiddlewaretoken"]');
+      var postCard = col.closest(".hive-post");
+      var csrfInput = postCard.querySelector('input[name="csrfmiddlewaretoken"]');
       if (!csrfInput) return;
+      var voteError = postCard.querySelector(".vote-error");
+      voteError.textContent = "";
       var scoreEl = col.querySelector(".vote-score");
       var prevVote = parseInt(col.dataset.vote, 10) || 0;
       var prevScore = parseInt(scoreEl.textContent, 10) || 0;
@@ -67,7 +70,10 @@
         if (!r.ok) throw new Error("vote failed");
         return r.json();
       }).then(function (d) { paint(d.user_vote, d.score); })
-        .catch(function () { paint(prevVote, prevScore); });
+        .catch(function () {
+          paint(prevVote, prevScore);
+          voteError.textContent = "Your vote could not be saved. Please try again.";
+        });
     });
   });
 

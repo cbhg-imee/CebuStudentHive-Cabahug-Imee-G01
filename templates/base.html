@@ -33,7 +33,7 @@
       {% else %}<div class="mx-auto"></div>{% endif %}
 
       <div class="d-flex align-items-center gap-2 ms-lg-3">
-        {% if submit_form %}
+        {% if submit_form and not creating_submission %}
           <button type="button" class="btn btn-primary btn-sm px-3" data-bs-toggle="modal" data-bs-target="#submitModal">
             <i class="bi bi-plus-lg"></i> Submit
           </button>
@@ -85,7 +85,7 @@
 </div>
 {% endblock %}
 
-{% if submit_form %}
+{% if submit_form and not creating_submission %}
 <div class="modal fade" id="submitModal" tabindex="-1" aria-labelledby="submitModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="post" action="{% url 'dashboard:submit' %}">
