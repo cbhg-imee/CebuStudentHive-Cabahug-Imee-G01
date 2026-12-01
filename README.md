@@ -16,47 +16,131 @@ Cebu Student Hive is a community platform where Cebu college and university stud
 - Admin dashboard with KPI cards and an approve/reject moderation queue
 - Light and dark themes
 
-## Setup
+## Local evaluation with SQLite
 
-### 1. Install
+Use Python 3.13.18 from `.python-version`. In the checkout, create and
+activate a fresh virtual environment with that interpreter, then install
+the pinned packages.
 
-Use Python 3.13 with the latest patch release as the development baseline for Django 5.2.
-
-```bash
-git clone <repo-url>
-cd CebuStudentHive-Cabahug-Imee-G1
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+```powershell
+python -m venv .venv
+. .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip check
 ```
 
-### 2. Supabase database
-1. Create a project at <https://supabase.com> and save the database password.
-2. Open **Connect** (or **Project Settings → Database**) and copy the **Session pooler** URI.
-3. Replace `[YOUR-PASSWORD]` in the URI with your database password.
+Generate a local signing key in the current PowerShell process. Keep the
+same local key across restarts if you need to preserve local sessions.
 
-### 3. Environment variables
-```bash
-cp .env.example .env
-```
-Edit `.env` and set `SECRET_KEY` and `DATABASE_URL`.
-
-Use `DEBUG=True` for local HTTP development. With `DEBUG=False` (the default), Django redirects to HTTPS and marks session and CSRF cookies as secure. Set `ALLOWED_HOSTS` to the deployed hostnames. Enable `TRUST_PROXY_HTTPS=True` only when a trusted reverse proxy overwrites `X-Forwarded-Proto` and the app is accessible only through that proxy. Set `SECURE_HSTS_SECONDS` after verifying HTTPS for the deployment.
-
-### 4. Migrate and create an admin
-```bash
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py seed_hive      # optional, DEBUG=True only: adds sample posts
+```powershell
+$env:APP_ENV = 'local'
+$env:DB_BACKEND = 'sqlite'
+$env:DEBUG = 'True'
+$env:ALLOWED_HOSTS = 'localhost,127.0.0.1'
+$env:SECRET_KEY = python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py migrate --noinput
+python manage.py migrate --check
+python manage.py test --noinput
+python manage.py collectstatic --noinput --settings cebustudenthive.settings_collectstatic
 ```
 
-The seeder gives newly created sample accounts an unusable password. It leaves existing accounts alone. If an older deployment used the seeder, review any existing demo account and disable its login or rotate its credentials. Treat the former sample password as exposed because it was shipped in repository history.
+For an administrator, use the bootstrap procedure below. Then run
+`python manage.py runserver 127.0.0.1:8000` and open <http://127.0.0.1:8000/>.
+SQLite uses the Git-ignored `db.sqlite3` in the checkout. Explicit SQLite
+mode ignores `DATABASE_URL` and requires no Supabase credentials. Local mode
+also selects SQLite when both the backend and the database URL are absent.
+Use `DB_BACKEND=postgresql` with a valid URI for local PostgreSQL. A configured
+PostgreSQL connection never falls back to SQLite on failure.
 
-### 5. Run
-```bash
-python manage.py runserver
+`python manage.py seed_hive` can add sample posts in debug mode. It leaves
+existing accounts alone and gives the new demo account an unusable password.
+Treat the former sample password as exposed because it was shipped in
+repository history. Disable affected legacy demo accounts or rotate their
+passwords if they are still active.
+
+### Bootstrap the first operational administrator
+
+After migrations, use a trusted workstation connected to the intended
+database. The command skips an existing matching active administrator with
+staff and superuser access. It refuses to create a second superuser or
+change an existing account's password or privileges. Keep this account
+private. Use separate synthetic accounts for evaluation, with application
+moderation access only when needed.
+
+```powershell
+$hiveBootstrapPassword = Read-Host 'New administrator password' -AsSecureString
+try {
+    $env:BOOTSTRAP_ADMIN_EMAIL = Read-Host 'Administrator email'
+    $env:BOOTSTRAP_ADMIN_PASSWORD = [pscredential]::new('bootstrap', $hiveBootstrapPassword).GetNetworkCredential().Password
+    python manage.py bootstrap_admin
+} finally {
+    Remove-Item Env:BOOTSTRAP_ADMIN_EMAIL,Env:BOOTSTRAP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+    $hiveBootstrapPassword.Dispose()
+}
 ```
-Open <http://127.0.0.1:8000/>.
+
+With both bootstrap variables removed, future runs skip provisioning.
+Keep bootstrap credentials out of Render service configuration and Git.
+
+## Render deployment
+
+Use the native Python web service with `main` as the deployment branch.
+Render reads `3.13.18` from `.python-version`. Any Render `PYTHON_VERSION`
+override must match the pin.
+
+Configure the service environment before starting the app.
+
+- Set `APP_ENV=production`, `DB_BACKEND=postgresql`, and `DEBUG=False`.
+  Generate and store a stable `SECRET_KEY` in Render.
+- Both `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` are required. Set
+  `ALLOWED_HOSTS` to the exact deployment hostname, without its scheme, port,
+  or path. Set `CSRF_TRUSTED_ORIGINS` to the exact HTTPS origin for that
+  hostname, without a path or trailing slash. For additional approved
+  hostnames or origins, use comma-separated entries. Include the Render
+  hostname and HTTPS origin even when using a custom domain.
+- Keep `TRUST_PROXY_HTTPS` off until the trusted proxy's handling of
+  `X-Forwarded-Proto` is verified. Enable it when the proxy overwrites that
+  header and clients cannot bypass the proxy. Configure `SECURE_HSTS_SECONDS`
+  after confirming HTTPS and testing for redirect loops.
+- Copy the session pooler URI from the Supabase project's **Connect** panel
+  for `DATABASE_URL` with
+  `sslmode=verify-full`. Supply the downloaded Supabase CA through a Render
+  secret file and set `DB_SSL_ROOT_CERT` to its runtime path under
+  `/etc/secrets/`, or pass the path via `sslrootcert` in the URI. Configure
+  `DB_CONN_MAX_AGE` if needed. It defaults to 60 seconds in production and
+  600 in development. Use 0 to close the connection after each request.
+
+### Build command
+
+```sh
+python -m pip install -r requirements.txt && python manage.py collectstatic --noinput --settings cebustudenthive.settings_collectstatic
+```
+
+### Start command
+
+```sh
+gunicorn cebustudenthive.wsgi:application --bind "0.0.0.0:$PORT" --workers 2
+```
+
+The build settings use the production WhiteNoise manifest backend and disable
+database connections. They load neither `.env` nor the PostgreSQL configuration.
+Gunicorn runs on Render's Linux runtime. Use an approved operator workstation
+to verify the Supabase target and run `python manage.py migrate --plan` and
+`python manage.py migrate --check`. Apply only approved pending migrations.
+Run bootstrap separately only if a first administrator is needed. Profile
+photos still use local storage and need persistent storage for deployment.
+
+### Verify a clean checkout
+
+Check out the exact release commit into a fresh directory. Use Python
+3.13.18 with a new virtual environment, no existing `.env` or SQLite file,
+and no inherited deployment credentials. Run the local evaluation commands
+above and smoke-test login, submission, moderation, and static assets.
+Repeat dependency installation, static collection, and Gunicorn startup
+on Linux. Test PostgreSQL concurrency separately with the disposable
+profile below.
 
 ## Automated tests
 
