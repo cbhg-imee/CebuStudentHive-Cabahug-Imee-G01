@@ -121,7 +121,7 @@ python -m pip install -r requirements.txt && python manage.py collectstatic --no
 ### Start command
 
 ```sh
-gunicorn cebustudenthive.wsgi:application --bind "0.0.0.0:$PORT" --workers 2
+gunicorn cebustudenthive.wsgi:application --bind "0.0.0.0:$PORT" --workers 1
 ```
 
 The build settings use the production WhiteNoise manifest backend and disable
@@ -129,8 +129,48 @@ database connections. They load neither `.env` nor the PostgreSQL configuration.
 Gunicorn runs on Render's Linux runtime. Use an approved operator workstation
 to verify the Supabase target and run `python manage.py migrate --plan` and
 `python manage.py migrate --check`. Apply only approved pending migrations.
-Run bootstrap separately only if a first administrator is needed. Profile
-photos still use local storage and need persistent storage for deployment.
+Run bootstrap separately only if a first administrator is needed.
+
+### Persistent profile photos
+
+Before deploying, create a **private** Supabase Storage bucket named
+`profile-photos` and set a 2 MiB limit and the `image/jpeg` and `image/png`
+allowlist. Enable S3 compatibility and use the direct Storage endpoint from
+the dashboard. Configure `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION`,
+`SUPABASE_S3_ACCESS_KEY_ID`, and `SUPABASE_S3_SECRET_ACCESS_KEY` in Render
+using the placeholders in `.env.example`. Standard Supabase S3 keys can
+access all project buckets and bypass Storage RLS. Keep them server-side
+and rotate them if exposed. Production startup requires all four values.
+
+Django sessions authorize photo downloads. Users can fetch their own photo
+and superusers have a protected staff-site link. The server issues
+non-cacheable redirects to 60-second signed downloads. A copied signed
+URL can be used until it expires. Keep signed URLs out of logs and
+screenshots. Local development and evaluation store photos on disk.
+Both test profiles keep media in memory. Static collection uses neither
+the database nor production storage.
+
+Uploads are limited to 2 MiB, a single JPEG or PNG frame, and 4096 pixels
+per side. The profile and staff forms have a separate 3 MiB total request
+limit, including multipart overhead. They require a fixed-length request
+body. The HTTP server must enforce consistent request framing.
+
+Start on Render Free with one synchronous Gunicorn worker. Two local Windows
+processes processing rotated 4096 × 4096 synthetic photos had a combined
+sum of individual peak working sets of about 377 MiB. Validate Linux worker
+memory under the deployed workload before raising concurrency.
+
+The app re-encodes uploads without metadata and generates the
+object key. Existing relative keys are preserved. Missing photos and
+legacy files outside the supported formats show a placeholder. Before
+switching an existing deployment, inventory referenced keys, copy only
+approved photos to the same keys, and verify the copied images. Apply
+`Cache-Control: private, no-store` to those objects and keep a separate
+media backup.
+The database backup does not include the stored photo bytes. Successful
+replacements retire unreferenced previous photos after commit. Uncertain
+uploads, cleanup failures, and photos left by deleted accounts need
+manual reconciliation. The application does not bulk-delete objects.
 
 ### Verify a clean checkout
 
@@ -152,7 +192,7 @@ python manage.py test
 
 `manage.py` selects `cebustudenthive.settings_test` for the test command, even if the shell has inherited the application settings module. Test settings load shared Django settings directly, so the command can run without `.env` or a database URL. The database and uploaded media live in memory, and Django uses a test-only signing key. Each run starts with a fresh database and needs no database deletion prompt. Other management commands use the normal application settings by default.
 
-The default suite skips the four PostgreSQL concurrency tests. SQLite runs the portable regressions, but cannot verify PostgreSQL transaction isolation or row locks.
+The default suite skips the seven PostgreSQL-specific tests. SQLite runs the portable regressions, but cannot verify PostgreSQL transaction isolation or row locks.
 
 ### Disposable PostgreSQL concurrency tests
 
@@ -176,7 +216,7 @@ $testPassword = Read-Host 'Password for pd3_hive_test' -AsSecureString
 try {
     $env:PD3_PG_TEST_USER = 'pd3_hive_test'
     $env:PD3_PG_TEST_PASSWORD = [pscredential]::new('pd3_hive_test', $testPassword).GetNetworkCredential().Password
-    python manage.py test dashboard.test_postgresql_integrity --settings cebustudenthive.settings_test_postgresql
+    python manage.py test dashboard.test_postgresql_integrity accounts.test_postgresql_photos --settings cebustudenthive.settings_test_postgresql
 } finally {
     Remove-Item Env:PD3_PG_TEST_USER,Env:PD3_PG_TEST_PASSWORD -ErrorAction SilentlyContinue
     $testPassword.Dispose()
