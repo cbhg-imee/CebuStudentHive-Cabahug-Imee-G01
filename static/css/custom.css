@@ -44,6 +44,7 @@ body { font-family: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI",
 .search-pill .input-group-text { background: var(--bs-tertiary-bg); border-right: 0; border-radius: 999px 0 0 999px; color: var(--bs-secondary-color); }
 .search-pill .form-control { background: var(--bs-tertiary-bg); border-left: 0; border-radius: 0 999px 999px 0; padding-left: .25rem; }
 .nav-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; }
+.nav-avatar[hidden], .profile-avatar[hidden] { display: none; }
 .nav-initials { background: var(--hive-primary); color: #fff; font-size: .75rem; font-weight: 700; }
 .user-toggle { display: inline-flex; align-items: center; gap: .5rem; padding: .25rem .6rem .25rem .3rem; border: 1px solid var(--bs-border-color); border-radius: 999px; background: transparent; color: var(--bs-body-color); }
 .user-toggle:hover, .user-toggle.show { background: var(--hive-tint); border-color: var(--hive-primary); }

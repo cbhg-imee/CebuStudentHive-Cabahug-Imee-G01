@@ -2,6 +2,25 @@
   "use strict";
   var root = document.documentElement;
 
+  document.querySelectorAll("img[data-profile-photo]").forEach(function (image) {
+    var route = new URL(image.getAttribute("src"), window.location.href);
+    var fallback = image.nextElementSibling;
+    var retried = false;
+    function recover() {
+      if (!retried) {
+        retried = true;
+        route.searchParams.set("retry", "1");
+        image.src = route.href;
+        return;
+      }
+      image.removeEventListener("error", recover);
+      image.hidden = true;
+      fallback.hidden = false;
+    }
+    image.addEventListener("error", recover);
+    if (image.complete && image.naturalWidth === 0) recover();
+  });
+
   function store(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
   function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 

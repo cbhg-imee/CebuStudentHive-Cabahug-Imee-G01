@@ -66,8 +66,9 @@ class AccountIntegrityTests(TestCase):
         data = {"first_name": "Updated", "email": self.user.email, "profile_photo": photo}
 
         with patch.object(User._meta.get_field("profile_photo").storage, "save", side_effect=OSError("media error")):
-            with self.assertRaisesMessage(OSError, "media error"):
-                self.client.post(reverse("accounts:profile"), data)
+            response = self.client.post(reverse("accounts:profile"), data)
+        self.assertContains(response, "The photo could not be saved.")
+        self.assertNotContains(response, "media error")
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, "Original")
         self.assertFalse(self.user.profile_photo)

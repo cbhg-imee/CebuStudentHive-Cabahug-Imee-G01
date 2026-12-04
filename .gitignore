@@ -3,6 +3,7 @@
 !.env.example
 venv/
 .venv/
+.venv-pd4/
 __pycache__/
 *.pyc
 db.sqlite3
