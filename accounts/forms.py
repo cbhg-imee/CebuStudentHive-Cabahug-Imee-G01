@@ -3,6 +3,15 @@ from django.contrib.auth import password_validation
 from django.contrib.auth.forms import AuthenticationForm
 
 from .models import User
+from .photos import normalize_photo
+
+
+class ProfilePhotoField(forms.FileField):
+    widget = forms.FileInput(attrs={"accept": "image/jpeg,image/png"})
+
+    def to_python(self, data):
+        uploaded = super().to_python(data)
+        return normalize_photo(uploaded) if uploaded is not None else None
 
 
 class BootstrapFormMixin:
@@ -89,12 +98,13 @@ class EmailLoginForm(BootstrapFormMixin, AuthenticationForm):
 
 
 class UserProfileUpdateForm(BootstrapFormMixin, forms.ModelForm):
+    profile_photo = ProfilePhotoField(required=False)
+
     class Meta:
         model = User
         fields = ["first_name", "last_name", "email", "university", "contact_number", "bio", "profile_photo"]
         widgets = {
             "bio": forms.Textarea(attrs={"rows": 3}),
-            "profile_photo": forms.FileInput(attrs={"accept": "image/*"}),
         }
         labels = {"university": "University / school"}
 

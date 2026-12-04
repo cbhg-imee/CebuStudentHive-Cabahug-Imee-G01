@@ -145,6 +145,10 @@ class DeploymentSettingsTests(SimpleTestCase):
             "DB_SSL_ROOT_CERT": str(self.ca_file),
             "ALLOWED_HOSTS": "hive.example.test",
             "CSRF_TRUSTED_ORIGINS": "https://hive.example.test",
+            "SUPABASE_S3_ENDPOINT": "https://fixture.storage.supabase.co/storage/v1/s3",
+            "SUPABASE_S3_REGION": "fixture-region",
+            "SUPABASE_S3_ACCESS_KEY_ID": "fixture-access",
+            "SUPABASE_S3_SECRET_ACCESS_KEY": "fixture-secret",
             **environment,
         }
         with (
@@ -293,7 +297,28 @@ class DeploymentSettingsTests(SimpleTestCase):
         load_dotenv.assert_not_called()
         self.assertEqual(build["DATABASES"]["default"]["ENGINE"], "django.db.backends.dummy")
         self.assertEqual(build["STORAGES"]["staticfiles"], production["STORAGES"]["staticfiles"])
-        self.assertEqual(production["STORAGES"]["default"]["BACKEND"], "django.core.files.storage.FileSystemStorage")
+        self.assertEqual(production["STORAGES"]["default"]["BACKEND"], "storages.backends.s3.S3Storage")
+        self.assertEqual(build["STORAGES"]["default"]["BACKEND"], "django.core.files.storage.InMemoryStorage")
+
+    def test_production_media_requires_explicit_supabase_settings(self):
+        for name in (
+            "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID", "SUPABASE_S3_SECRET_ACCESS_KEY",
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ImproperlyConfigured, name):
+                self.load_application_settings(**{name: None})
+        for endpoint in ("http://fixture.storage.supabase.co/storage/v1/s3", "https://other.test/storage/v1/s3"):
+            with self.assertRaisesRegex(ImproperlyConfigured, "SUPABASE_S3_ENDPOINT"):
+                self.load_application_settings(SUPABASE_S3_ENDPOINT=endpoint)
+        options = self.load_application_settings()["STORAGES"]["default"]["OPTIONS"]
+        self.assertEqual(options["bucket_name"], "profile-photos")
+        self.assertEqual(options["querystring_expire"], 60)
+        self.assertTrue(options["querystring_auth"])
+        self.assertFalse(options["file_overwrite"])
+        self.assertIsNone(options["default_acl"])
+
+    def test_local_media_needs_no_supabase_storage_configuration(self):
+        config = self.load_application_settings(APP_ENV="local", SUPABASE_S3_ENDPOINT=None)
+        self.assertEqual(config["STORAGES"]["default"]["BACKEND"], "django.core.files.storage.FileSystemStorage")
 
     def test_proxy_and_hsts_are_explicit_and_local_http_still_works(self):
         config = self.load_application_settings(TRUST_PROXY_HTTPS="true", SECURE_HSTS_SECONDS="3600")

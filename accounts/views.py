@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect
@@ -7,10 +8,13 @@ from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from django.views.generic import CreateView, UpdateView
 
 from .forms import EmailLoginForm, StudentSignUpForm, UserProfileUpdateForm
 from .models import User
+from .photos import PhotoStorageError, lock_photo, photo_response, retire_photo_after_commit, store_photo
 
 
 ACCOUNT_FORM_METHODS = ["get", "head", "post", "options"]
@@ -87,12 +91,20 @@ class ProfileUpdateView(LoginRequiredMixin, UpdateView):
         if updated_fields:
             try:
                 with transaction.atomic():
+                    if "profile_photo" in updated_fields:
+                        old_photo = lock_photo(self.object)
                     # Check database field changes before writing any uploaded file.
                     text_fields = [field for field in updated_fields if field != "profile_photo"]
                     if text_fields:
                         self.object.save(update_fields=text_fields)
                     if "profile_photo" in updated_fields:
+                        store_photo(self.object)
                         self.object.save(update_fields=["profile_photo"])
+                        retire_photo_after_commit(self.object, old_photo)
+            except PhotoStorageError as error:
+                self.object.profile_photo = old_photo
+                form.add_error("profile_photo", str(error))
+                return self.form_invalid(form)
             except IntegrityError:
                 if "email" not in updated_fields or not User.objects.matching_email(
                     form.cleaned_data["email"],
@@ -106,3 +118,10 @@ class ProfileUpdateView(LoginRequiredMixin, UpdateView):
     def form_invalid(self, form):
         messages.error(self.request, "Profile not saved. Fix the highlighted fields.")
         return super().form_invalid(form)
+
+
+@never_cache
+@login_required
+@require_safe
+def current_profile_photo(request):
+    return photo_response(request.user.profile_photo, head=request.method == "HEAD")

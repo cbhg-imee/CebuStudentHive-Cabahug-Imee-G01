@@ -42,8 +42,8 @@
         {% if user.is_authenticated %}
           <div class="dropdown">
             <button class="user-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
-              {% if user.profile_photo %}<img src="{{ user.profile_photo.url }}" class="nav-avatar" alt="">
-              {% else %}<span class="nav-avatar nav-initials">{% if user.first_name or user.last_name %}{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}{% else %}{{ user.email|slice:":1"|upper }}{% endif %}</span>{% endif %}
+              {% if user.profile_photo %}<img src="{% url 'accounts:profile_photo' %}" class="nav-avatar" alt="" referrerpolicy="no-referrer" data-profile-photo>{% endif %}
+              <span class="nav-avatar nav-initials" aria-hidden="true"{% if user.profile_photo %} hidden{% endif %}>{% if user.first_name or user.last_name %}{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}{% else %}{{ user.email|slice:":1"|upper }}{% endif %}</span>
               <span class="badge badge-role {% if user.is_admin_role %}is-admin{% endif %}">{{ user.get_role_display }}</span>
               <i class="bi bi-chevron-down small"></i>
             </button>

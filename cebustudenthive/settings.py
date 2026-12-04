@@ -138,3 +138,52 @@ if not DEBUG:
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
         "staticfiles": {"BACKEND": PRODUCTION_STATICFILES_BACKEND},
     }
+
+if not local:
+    from botocore.config import Config
+
+    storage_endpoint = required_env("SUPABASE_S3_ENDPOINT").rstrip("/")
+    try:
+        endpoint = urlsplit(storage_endpoint)
+        if (
+            endpoint.scheme != "https" or not endpoint.hostname
+            or not endpoint.hostname.endswith(".storage.supabase.co")
+            or storage_endpoint != f"https://{endpoint.hostname}/storage/v1/s3"
+        ):
+            raise ValueError
+    except ValueError:
+        raise ImproperlyConfigured("SUPABASE_S3_ENDPOINT must be the HTTPS Supabase Storage S3 endpoint.") from None
+
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": "profile-photos",
+            "endpoint_url": storage_endpoint,
+            "region_name": required_env("SUPABASE_S3_REGION"),
+            "access_key": required_env("SUPABASE_S3_ACCESS_KEY_ID"),
+            "secret_key": required_env("SUPABASE_S3_SECRET_ACCESS_KEY"),
+            "security_token": None,
+            "session_profile": None,
+            "verify": True,
+            "querystring_auth": True,
+            "querystring_expire": 60,
+            "default_acl": None,
+            "file_overwrite": False,
+            "object_parameters": {"CacheControl": "private, no-store"},
+            "client_config": Config(
+                signature_version="s3v4", s3={"addressing_style": "path"},
+                connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2},
+                request_checksum_calculation="when_required", response_checksum_validation="when_required",
+            ),
+        },
+    }
+    # SDK diagnostic logs can include request headers or complete signed URLs.
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "handlers": {"discard_storage_diagnostics": {"class": "logging.NullHandler"}},
+        "loggers": {
+            name: {"handlers": ["discard_storage_diagnostics"], "propagate": False}
+            for name in ("boto3", "botocore", "s3transfer")
+        },
+    }
