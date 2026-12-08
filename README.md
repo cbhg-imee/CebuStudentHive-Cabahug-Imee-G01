@@ -347,7 +347,7 @@ The student role can submit, vote, and comment. The application admin role revie
 
 ## Project documentation
 
-- [Final Software Design Document (SDD)](docs/CebuStudentHive-Cabahug-Imee-G01-SRS.pdf)
+- [Final Software Design Document (SDD)](docs/CebuStudentHive-Cabahug-Imee-G01-SDD.pdf)
 - [PD2 Completion Report](docs/CebuStudentHive-Cabahug-Imee-G01-PD2.pdf)
 - [PD3 Hardening Report](docs/CebuStudentHive-Cabahug-Imee-G01-PD3.pdf)
 - [Final Increment Progress Report](docs/CebuStudentHive-Cabahug-Imee-G01-Progress.pdf)
